@@ -40,6 +40,8 @@
   .aviso { margin-top: 18px; font-size: 14px; color: var(--muted) }
   .error { margin: 0 0 18px; padding: 12px 14px; border-radius: 14px; background: rgba(225,29,72,.12); color: var(--bad); font-weight: 600; text-align: left }
   .ok { color: var(--ok) }
+  .respaldos { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: #fff6e0; text-align: left; font-size: 14px }
+  .respaldos .fila { justify-content: flex-start; margin-top: 8px } .respaldos .btn { min-width: 0; padding: 9px 14px; font-size: 14px }
   .punto { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--rec); margin-right: 8px; animation: lat 1.2s infinite }
   @keyframes lat { 50% { opacity: .25 } }
 </style>
@@ -55,6 +57,7 @@
       <p class="ayuda">Pulsa el botón y deja el dispositivo en la mesa. Al terminar, el audio vuelve solo a Tutorías.</p>
       <button class="grabar" id="grabar" type="button">Grabar</button>
       <p class="aviso">Mientras grabas, no cambies de pestaña ni bloquees la pantalla.</p>
+      <div id="respaldos" class="respaldos" hidden></div>
     </section>
 
     <section id="vGrabando" hidden>
@@ -94,6 +97,17 @@
     (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origen));
   if (!valido) origen = '';
   history.replaceState(null, '', location.pathname); // que el token no se quede en la barra ni en el historial
+
+  // Copia de seguridad en el propio dispositivo hasta que Tutorías tenga la transcripción guardada (se borra sola después,
+  // y las que queden se borran a las 24 horas). No sale de este navegador.
+  const BD = 'tutorias-grabadora', ALM = 'respaldos';
+  const abrirBD = () => new Promise((ok, ko) => { const r = indexedDB.open(BD, 1); r.onupgradeneeded = () => r.result.createObjectStore(ALM); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
+  const conAlmacen = async (modo, fn) => { const db = await abrirBD(); return new Promise((ok, ko) => { const tx = db.transaction(ALM, modo); const r = fn(tx.objectStore(ALM)); tx.oncomplete = () => ok(r && r.result); tx.onerror = () => ko(tx.error); }); };
+  const guardarRespaldo = (clave, datos) => conAlmacen('readwrite', s => s.put(datos, clave)).catch(() => { });
+  const borrarRespaldo = clave => conAlmacen('readwrite', s => s.delete(clave)).catch(() => { });
+  const listarRespaldos = () => abrirBD().then(db => new Promise(ok => { const out = []; const c = db.transaction(ALM).objectStore(ALM).openCursor();
+    c.onsuccess = () => { const k = c.result; if (!k) return ok(out); out.push({ clave: k.key, ...k.value }); k.continue(); }; c.onerror = () => ok(out); })).catch(() => []);
+  const claveRespaldo = 'g-' + Date.now();
 
   let stream = null, rec = null, trozos = [], mime = '', ctx = null, analizador = null, wake = null;
   let t0 = 0, acumulado = 0, pausado = false, reloj = null, audio = null, duracion = 0, enviado = false;
@@ -179,6 +193,7 @@
     $('guardar').href = URL.createObjectURL(audio);
     $('guardar').download = 'entrevista.' + ext;
     rec = null;
+    guardarRespaldo(claveRespaldo, { audio, mime, segundos: duracion, fecha: Date.now() });
     ver('vFin'); enviar();
   }
 
@@ -202,18 +217,59 @@
     if (!window.opener || window.opener.closed) return fallo('La pestaña de Tutorías se ha cerrado. Guarda el audio y súbelo desde Tutorías.');
     enviar();
   };
+  let guardado = false, vigia = null;
   window.addEventListener('message', ev => {
-    if (ev.origin !== origen || !ev.data || ev.data.tipo !== 'tutorias-ok' || ev.data.t !== token) return;
-    enviado = true; clearTimeout(espera);
-    audio = null; URL.revokeObjectURL($('guardar').href); $('guardar').removeAttribute('href'); // el audio no se queda aquí
-    $('fBotones').hidden = true;
-    $('fEstado').innerHTML = '<span class="ok">✓</span> Audio entregado';
-    $('fAyuda').textContent = 'Ya puedes volver a la pestaña de Tutorías: allí se transcribe y se redacta el acta.';
-    setTimeout(() => window.close(), 1200);
+    if (ev.origin !== origen || !ev.data || ev.data.t !== token) return;
+    const tipo = ev.data.tipo;
+    if (tipo === 'tutorias-ok') {
+      enviado = true; clearTimeout(espera);
+      $('fBotones').hidden = true;
+      $('fEstado').innerHTML = '<span class="ok">✓</span> Audio entregado';
+      $('fAyuda').textContent = 'Vuelve a la pestaña de Tutorías (allí se transcribe) y no cierres esta: se cerrará sola cuando la transcripción esté guardada. El audio se queda aquí por si acaso.';
+      clearInterval(vigia);
+      vigia = setInterval(() => { if (!guardado && (!window.opener || window.opener.closed)) { clearInterval(vigia); enviado = false;
+        fallo('La pestaña de Tutorías se ha cerrado antes de guardar la transcripción.'); } }, 2000);
+    } else if (tipo === 'tutorias-guardado') {
+      guardado = true; enviado = true; clearTimeout(espera); clearInterval(vigia);
+      borrarRespaldo(claveRespaldo);
+      audio = null; try { URL.revokeObjectURL($('guardar').href); } catch (e) { } $('guardar').removeAttribute('href'); // el audio no se queda aquí
+      $('fBotones').hidden = true;
+      $('fEstado').innerHTML = '<span class="ok">✓</span> Transcripción guardada';
+      $('fAyuda').textContent = 'Ya puedes volver a la pestaña de Tutorías: allí se redacta el acta.';
+      setTimeout(() => window.close(), 1200);
+    } else if (tipo === 'tutorias-parcial') {
+      // la transcripción se guardó, pero faltan fragmentos: el audio se conserva para poder repetirlos
+      enviado = true; clearTimeout(espera); clearInterval(vigia);
+      $('fEstado').textContent = 'Guardada, pero faltan ' + (ev.data.faltan || 'algunos') + ' fragmento(s) por transcribir';
+      $('fAyuda').textContent = 'Guarda el audio en el dispositivo por si hay que repetir la transcripción (súbelo después en Tutorías con «sube un audio»). La copia se borra sola en 24 horas.';
+      $('fBotones').hidden = false; $('reenviar').hidden = true;
+    } else if (tipo === 'tutorias-error') {
+      enviado = false; clearTimeout(espera); clearInterval(vigia);
+      fallo('Tutorías no ha podido usar el audio' + (ev.data.motivo ? ' (' + String(ev.data.motivo).slice(0, 160) + ')' : '') + '.');
+    }
   });
 
   $('grabar').onclick = grabar;
-  window.addEventListener('beforeunload', e => { if (rec || (audio && !enviado)) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', e => { if (rec || (audio && !guardado)) { e.preventDefault(); e.returnValue = ''; } });
+  // Grabaciones de otras veces que no llegaron a guardarse (se cerró la pestaña a mitad): se ofrecen para guardarlas.
+  listarRespaldos().then(lista => {
+    const viejas = lista.filter(r => Date.now() - (r.fecha || 0) > 86400000); viejas.forEach(r => borrarRespaldo(r.clave));
+    const quedan = lista.filter(r => Date.now() - (r.fecha || 0) <= 86400000 && r.clave !== claveRespaldo && r.audio);
+    if (!origen) return; // solo abierta desde Tutorías (no a cualquiera que abra la página suelta)
+    if (!quedan.length) return;
+    const caja = $('respaldos'); caja.hidden = false;
+    caja.innerHTML = '<b>Hay ' + quedan.length + ' grabación(es) que no llegaron a guardarse.</b> Guárdalas en el dispositivo y súbelas en Tutorías con «sube un audio».';
+    quedan.forEach(r => {
+      const f = document.createElement('div'); f.className = 'fila';
+      const ext = /mp4/.test(r.mime || '') ? 'm4a' : /ogg/.test(r.mime || '') ? 'ogg' : 'webm';
+      const fecha = new Date(r.fecha).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      const a = document.createElement('a'); a.className = 'btn pri'; a.textContent = 'Guardar la de ' + fecha + (r.segundos ? ' (' + Math.round(r.segundos / 60) + ' min)' : '');
+      a.href = URL.createObjectURL(r.audio); a.download = 'entrevista-' + new Date(r.fecha).toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.' + ext;
+      const b = document.createElement('button'); b.className = 'btn sec'; b.type = 'button'; b.textContent = 'Borrarla';
+      b.onclick = () => { borrarRespaldo(r.clave); f.remove(); if (!caja.querySelector('.fila')) caja.hidden = true; };
+      f.append(a, b); caja.appendChild(f);
+    });
+  });
   if (!origen || !window.opener) err('Esta página se abre desde Tutorías, con el botón «Empezar entrevista».');
 })();
 </script>
