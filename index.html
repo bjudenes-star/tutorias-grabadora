@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="ca">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Tutorías · Grabadora</title>
+<title>Tutories · Gravadora</title>
 <style>
   /* Grabadora de Tutorías. Va FUERA de Apps Script porque el marco de Google no deja usar el micrófono.
      Graba en el navegador, no manda nada a ningún servidor: al terminar pasa el audio a la pestaña de Tutorías
@@ -47,36 +47,36 @@
 </style>
 </head>
 <body>
-<div class="barra"><span class="cole">Col·legi Mare de Déu del Carme</span><b>Tutorías · Grabadora</b></div>
+<div class="barra"><span class="cole">Col·legi Mare de Déu del Carme</span><b>Tutories · Gravadora</b></div>
 <main>
   <div class="tarjeta">
     <p class="error" id="error" hidden></p>
 
     <section id="vInicio">
-      <p class="estado">Lista para grabar</p>
-      <p class="ayuda">Pulsa el botón y deja el dispositivo en la mesa. Al terminar, el audio vuelve solo a Tutorías.</p>
-      <button class="grabar" id="grabar" type="button">Grabar</button>
-      <p class="aviso">Mientras grabas, no cambies de pestaña ni bloquees la pantalla.</p>
+      <p class="estado">A punt per gravar</p>
+      <p class="ayuda">Prem el botó i deixa el dispositiu sobre la taula. En acabar, l'àudio torna sol a Tutories.</p>
+      <button class="grabar" id="grabar" type="button">Gravar</button>
+      <p class="aviso">Mentre graves, no canviïs de pestanya ni bloquegis la pantalla.</p>
       <div id="respaldos" class="respaldos" hidden></div>
     </section>
 
     <section id="vGrabando" hidden>
-      <p class="estado" id="gEstado"><span class="punto"></span>Grabando</p>
+      <p class="estado" id="gEstado"><span class="punto"></span>Gravant</p>
       <div class="reloj" id="reloj">00:00</div>
       <div class="nivel"><i id="nivel"></i></div>
       <div class="fila">
         <button class="btn sec" id="pausa" type="button">Pausa</button>
-        <button class="btn rojo" id="terminar" type="button">Terminar</button>
+        <button class="btn rojo" id="terminar" type="button">Acabar</button>
       </div>
-      <p class="aviso">Mientras grabas, no cambies de pestaña ni bloquees la pantalla.</p>
+      <p class="aviso">Mentre graves, no canviïs de pestanya ni bloquegis la pantalla.</p>
     </section>
 
     <section id="vFin" hidden>
-      <p class="estado" id="fEstado">Pasando el audio a Tutorías…</p>
+      <p class="estado" id="fEstado">Passant l'àudio a Tutories…</p>
       <p class="ayuda" id="fAyuda"></p>
       <div class="fila" id="fBotones" hidden>
-        <button class="btn pri" id="reenviar" type="button">Volver a enviar</button>
-        <a class="btn sec" id="guardar" download>Guardar el audio</a>
+        <button class="btn pri" id="reenviar" type="button">Tornar a enviar</button>
+        <a class="btn sec" id="guardar" download>Desar l'àudio</a>
       </div>
     </section>
   </div>
@@ -123,15 +123,15 @@
   async function grabar() {
     err(null);
     if (!origen || !window.opener) {
-      err('Abre la grabadora desde Tutorías (botón «Empezar entrevista»). Si no, el audio no tiene a dónde volver.');
+      err("Obre la gravadora des de Tutories (botó «Començar l'entrevista»). Si no, l'àudio no té on tornar.");
       return;
     }
     const formato = elegirFormato();
-    if (formato === null) { err('Este navegador no sabe grabar audio. Usa Safari en el iPad o Chrome en el ordenador.'); return; }
+    if (formato === null) { err("Aquest navegador no pot gravar àudio. Fes servir Safari a l'iPhone o l'iPad, i Chrome a Android o a l'ordinador."); return; }
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
     } catch (e) {
-      err('No puedo usar el micrófono (' + (e.name || e.message) + '). Dale permiso al navegador: en el iPad, Ajustes › Safari › Micrófono › Permitir.');
+      err('No puc fer servir el micròfon (' + (e.name || e.message) + "). Dona permís al navegador: a l'iPhone o l'iPad, Configuració › Safari › Micròfon › Permetre; a Android o a l'ordinador, el cadenat de la barra d'adreces › Micròfon › Permetre. Després torna a prémer «Gravar».");
       return;
     }
     rec = formato ? new MediaRecorder(stream, { mimeType: formato, audioBitsPerSecond: 64000 }) : new MediaRecorder(stream);
@@ -164,8 +164,8 @@
   function segundos() { return Math.floor((acumulado + (pausado ? 0 : Date.now() - t0)) / 1000); }
   function pintarReloj() { const s = segundos(); $('reloj').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
   function pintarEstado() {
-    $('gEstado').innerHTML = pausado ? 'En pausa' : '<span class="punto"></span>Grabando';
-    $('pausa').textContent = pausado ? 'Seguir' : 'Pausa';
+    $('gEstado').innerHTML = pausado ? 'En pausa' : '<span class="punto"></span>Gravant';
+    $('pausa').textContent = pausado ? 'Continuar' : 'Pausa';
   }
 
   $('pausa').onclick = () => {
@@ -201,20 +201,20 @@
   let espera = null;
   function enviar() {
     err(null); $('fBotones').hidden = true;
-    $('fEstado').textContent = 'Pasando el audio a Tutorías…';
-    $('fAyuda').textContent = 'Si no pasa nada, vuelve a la pestaña de Tutorías.';
+    $('fEstado').textContent = "Passant l'àudio a Tutories…";
+    $('fAyuda').textContent = 'Si no passa res, torna a la pestanya de Tutories.';
     try { window.opener.postMessage({ tipo: 'tutorias-audio', t: token, audio, mime, segundos: duracion }, origen); }
-    catch (e) { return fallo('La pestaña de Tutorías ya no está abierta.'); }
+    catch (e) { return fallo('La pestanya de Tutories ja no està oberta.'); }
     clearTimeout(espera);
-    espera = setTimeout(() => { if (!enviado) fallo('Tutorías todavía no ha recibido el audio.'); }, 15000);
+    espera = setTimeout(() => { if (!enviado) fallo("Tutories encara no ha rebut l'àudio."); }, 15000);
   }
   function fallo(motivo) {
     $('fEstado').textContent = motivo;
-    $('fAyuda').textContent = 'Vuelve a la pestaña de Tutorías y pulsa «Volver a enviar». Si no funciona, guarda el audio y súbelo con «sube un audio». No cierres esta pestaña hasta entonces: el audio solo está aquí.';
+    $('fAyuda').textContent = "Torna a la pestanya de Tutories i prem «Tornar a enviar». Si no funciona, desa l'àudio i puja'l amb «puja un àudio». No tanquis aquesta pestanya fins aleshores: l'àudio només és aquí.";
     $('fBotones').hidden = false;
   }
   $('reenviar').onclick = () => {
-    if (!window.opener || window.opener.closed) return fallo('La pestaña de Tutorías se ha cerrado. Guarda el audio y súbelo desde Tutorías.');
+    if (!window.opener || window.opener.closed) return fallo("La pestanya de Tutories s'ha tancat. Desa l'àudio i puja'l des de Tutories.");
     enviar();
   };
   let guardado = false, vigia = null;
@@ -224,28 +224,28 @@
     if (tipo === 'tutorias-ok') {
       enviado = true; clearTimeout(espera);
       $('fBotones').hidden = true;
-      $('fEstado').innerHTML = '<span class="ok">✓</span> Audio entregado';
-      $('fAyuda').textContent = 'Vuelve a la pestaña de Tutorías (allí se transcribe) y no cierres esta: se cerrará sola cuando la transcripción esté guardada. El audio se queda aquí por si acaso.';
+      $('fEstado').innerHTML = '<span class="ok">✓</span> Àudio lliurat';
+      $('fAyuda').textContent = "Torna a la pestanya de Tutories (s'hi transcriu) i no tanquis aquesta: es tancarà sola quan la transcripció estigui desada. Fins aleshores l'àudio es queda aquí per si de cas; després s'esborra.";
       clearInterval(vigia);
       vigia = setInterval(() => { if (!guardado && (!window.opener || window.opener.closed)) { clearInterval(vigia); enviado = false;
-        fallo('La pestaña de Tutorías se ha cerrado antes de guardar la transcripción.'); } }, 2000);
+        fallo("La pestanya de Tutories s'ha tancat abans de desar la transcripció."); } }, 2000);
     } else if (tipo === 'tutorias-guardado') {
       guardado = true; enviado = true; clearTimeout(espera); clearInterval(vigia);
       borrarRespaldo(claveRespaldo);
       audio = null; try { URL.revokeObjectURL($('guardar').href); } catch (e) { } $('guardar').removeAttribute('href'); // el audio no se queda aquí
       $('fBotones').hidden = true;
-      $('fEstado').innerHTML = '<span class="ok">✓</span> Transcripción guardada';
-      $('fAyuda').textContent = 'Ya puedes volver a la pestaña de Tutorías: allí se redacta el acta.';
+      $('fEstado').innerHTML = '<span class="ok">✓</span> Transcripció desada';
+      $('fAyuda').textContent = "Ja pots tornar a la pestanya de Tutories: allà es redacta l'acta.";
       setTimeout(() => window.close(), 1200);
     } else if (tipo === 'tutorias-parcial') {
       // la transcripción se guardó, pero faltan fragmentos: el audio se conserva para poder repetirlos
       enviado = true; clearTimeout(espera); clearInterval(vigia);
-      $('fEstado').textContent = 'Guardada, pero faltan ' + (ev.data.faltan || 'algunos') + ' fragmento(s) por transcribir';
-      $('fAyuda').textContent = 'Guarda el audio en el dispositivo por si hay que repetir la transcripción (súbelo después en Tutorías con «sube un audio»). La copia se borra sola en 24 horas.';
+      $('fEstado').textContent = (ev.data.faltan === 1 ? 'Desada, però falta 1 fragment per transcriure' : 'Desada, però falten ' + (ev.data.faltan || 'alguns') + ' fragments per transcriure');
+      $('fAyuda').textContent = "Desa l'àudio al dispositiu per si cal repetir la transcripció (puja'l després a Tutories amb «puja un àudio»). La còpia s'esborra sola en 24 hores.";
       $('fBotones').hidden = false; $('reenviar').hidden = true;
     } else if (tipo === 'tutorias-error') {
       enviado = false; clearTimeout(espera); clearInterval(vigia);
-      fallo('Tutorías no ha podido usar el audio' + (ev.data.motivo ? ' (' + String(ev.data.motivo).slice(0, 160) + ')' : '') + '.');
+      fallo("Tutories no ha pogut fer servir l'àudio" + (ev.data.motivo ? ' (' + String(ev.data.motivo).slice(0, 160) + ')' : '') + '.');
     }
   });
 
@@ -258,19 +258,21 @@
     if (!origen) return; // solo abierta desde Tutorías (no a cualquiera que abra la página suelta)
     if (!quedan.length) return;
     const caja = $('respaldos'); caja.hidden = false;
-    caja.innerHTML = '<b>Hay ' + quedan.length + ' grabación(es) que no llegaron a guardarse.</b> Guárdalas en el dispositivo y súbelas en Tutorías con «sube un audio».';
+    caja.innerHTML = quedan.length === 1
+      ? '<b>Hi ha 1 gravació que no es va arribar a desar.</b> Desa-la al dispositiu i puja-la a Tutories amb «puja un àudio».'
+      : '<b>Hi ha ' + quedan.length + ' gravacions que no es van arribar a desar.</b> Desa-les al dispositiu i puja-les a Tutories amb «puja un àudio».';
     quedan.forEach(r => {
       const f = document.createElement('div'); f.className = 'fila';
       const ext = /mp4/.test(r.mime || '') ? 'm4a' : /ogg/.test(r.mime || '') ? 'ogg' : 'webm';
-      const fecha = new Date(r.fecha).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-      const a = document.createElement('a'); a.className = 'btn pri'; a.textContent = 'Guardar la de ' + fecha + (r.segundos ? ' (' + Math.round(r.segundos / 60) + ' min)' : '');
+      const fecha = new Date(r.fecha).toLocaleString('ca-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      const a = document.createElement('a'); a.className = 'btn pri'; a.textContent = 'Desar la de ' + fecha + (r.segundos ? ' (' + Math.round(r.segundos / 60) + ' min)' : '');
       a.href = URL.createObjectURL(r.audio); a.download = 'entrevista-' + new Date(r.fecha).toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.' + ext;
-      const b = document.createElement('button'); b.className = 'btn sec'; b.type = 'button'; b.textContent = 'Borrarla';
+      const b = document.createElement('button'); b.className = 'btn sec'; b.type = 'button'; b.textContent = 'Esborrar-la';
       b.onclick = () => { borrarRespaldo(r.clave); f.remove(); if (!caja.querySelector('.fila')) caja.hidden = true; };
       f.append(a, b); caja.appendChild(f);
     });
   });
-  if (!origen || !window.opener) err('Esta página se abre desde Tutorías, con el botón «Empezar entrevista».');
+  if (!origen || !window.opener) err("Aquesta pàgina s'obre des de Tutories, amb el botó «Començar l'entrevista».");
 })();
 </script>
 </body>
