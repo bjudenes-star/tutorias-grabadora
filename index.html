@@ -40,7 +40,7 @@
   .aviso { margin-top: 18px; font-size: 14px; color: var(--muted) }
   .error { margin: 0 0 18px; padding: 12px 14px; border-radius: 14px; background: rgba(225,29,72,.12); color: var(--bad); font-weight: 600; text-align: left }
   .ok { color: var(--ok) }
-  .respaldos { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: #fff6e0; text-align: left; font-size: 14px }
+  .respaldos { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: #fff6e0; color: #3d2c00; text-align: left; font-size: 14px }
   .respaldos .fila { justify-content: flex-start; margin-top: 8px } .respaldos .btn { min-width: 0; padding: 9px 14px; font-size: 14px }
   .punto { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--rec); margin-right: 8px; animation: lat 1.2s infinite }
   @keyframes lat { 50% { opacity: .25 } }
@@ -74,6 +74,7 @@
     <section id="vFin" hidden>
       <p class="estado" id="fEstado">Passant l'àudio a Tutories…</p>
       <p class="ayuda" id="fAyuda"></p>
+      <div class="fila" id="fVolver" hidden><button class="btn pri" id="volver" type="button">Tornar a Tutories</button></div>
       <div class="fila" id="fBotones" hidden>
         <button class="btn pri" id="reenviar" type="button">Tornar a enviar</button>
         <a class="btn sec" id="guardar" download>Desar l'àudio</a>
@@ -92,6 +93,10 @@
   // Solo se le pasa el audio a una página de Apps Script (o a localhost en pruebas), y con el token que mandó.
   const h = new URLSearchParams(location.hash.slice(1));
   const token = h.get('t') || '';
+  // 11-dic: Tutorías dice qué grabaciones ya tienen la transcripción guardada (por si se cerró esta pestaña antes de saberlo)
+  const yaGuardadas = String(h.get('ok') || '').split(',').filter(x => /^[0-9a-f]{32}$/.test(x));
+  const recuperar = h.get('recuperar') === '1'; // 11-dic: abierta desde Tutorías solo para descargar copias, sin grabar
+  const yaParciales = String(h.get('parc') || '').split(',').filter(x => /^[0-9a-f]{32}$/.test(x)); // desades però amb fragments per transcriure
   let origen = h.get('o') || '';
   const valido = /^https:\/\/n-[a-z0-9-]+-script\.googleusercontent\.com$/.test(origen) ||
     (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origen));
@@ -103,7 +108,7 @@
   const BD = 'tutorias-grabadora', ALM = 'respaldos';
   const abrirBD = () => new Promise((ok, ko) => { const r = indexedDB.open(BD, 1); r.onupgradeneeded = () => r.result.createObjectStore(ALM); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
   const conAlmacen = async (modo, fn) => { const db = await abrirBD(); return new Promise((ok, ko) => { const tx = db.transaction(ALM, modo); const r = fn(tx.objectStore(ALM)); tx.oncomplete = () => ok(r && r.result); tx.onerror = () => ko(tx.error); }); };
-  const guardarRespaldo = (clave, datos) => conAlmacen('readwrite', s => s.put(datos, clave)).catch(() => { });
+  const guardarRespaldo = (clave, datos) => conAlmacen('readwrite', s => s.put(datos, clave)).then(() => true, () => false); // 11-dic: dice si se guardó
   const borrarRespaldo = clave => conAlmacen('readwrite', s => s.delete(clave)).catch(() => { });
   const listarRespaldos = () => abrirBD().then(db => new Promise(ok => { const out = []; const c = db.transaction(ALM).objectStore(ALM).openCursor();
     c.onsuccess = () => { const k = c.result; if (!k) return ok(out); out.push({ clave: k.key, ...k.value }); k.continue(); }; c.onerror = () => ok(out); })).catch(() => []);
@@ -111,6 +116,7 @@
 
   let stream = null, rec = null, trozos = [], mime = '', ctx = null, analizador = null, wake = null;
   let t0 = 0, acumulado = 0, pausado = false, reloj = null, audio = null, duracion = 0, enviado = false;
+  let respaldoOk = Promise.resolve(false), cerrando = false;
 
   function elegirFormato() {
     if (!window.MediaRecorder) return null;
@@ -122,16 +128,17 @@
 
   async function grabar() {
     err(null);
+    if (recuperar) return;
     if (!origen || !window.opener) {
       err("Obre la gravadora des de Tutories (botó «Començar l'entrevista»). Si no, l'àudio no té on tornar.");
       return;
     }
     const formato = elegirFormato();
-    if (formato === null) { err("Aquest navegador no pot gravar àudio. Fes servir Safari a l'iPhone o l'iPad, i Chrome a Android o a l'ordinador."); return; }
+    if (formato === null) { err("Aquest navegador no pot gravar àudio. Fes servir Safari a l'iPhone, i Chrome a Android o a l'ordinador."); return; }
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
     } catch (e) {
-      err('No puc fer servir el micròfon (' + (e.name || e.message) + "). Dona permís al navegador: a l'iPhone o l'iPad, Configuració › Safari › Micròfon › Permetre; a Android o a l'ordinador, el cadenat de la barra d'adreces › Micròfon › Permetre. Després torna a prémer «Gravar».");
+      err('No puc fer servir el micròfon (' + (e.name || e.message) + "). Dona permís al navegador: a l'iPhone, Configuració › Safari › Micròfon › Permetre; a Android o a l'ordinador, el cadenat de la barra d'adreces › Micròfon › Permetre. Després torna a prémer «Gravar».");
       return;
     }
     rec = formato ? new MediaRecorder(stream, { mimeType: formato, audioBitsPerSecond: 64000 }) : new MediaRecorder(stream);
@@ -193,7 +200,7 @@
     $('guardar').href = URL.createObjectURL(audio);
     $('guardar').download = 'entrevista.' + ext;
     rec = null;
-    guardarRespaldo(claveRespaldo, { audio, mime, segundos: duracion, fecha: Date.now() });
+    respaldoOk = guardarRespaldo(claveRespaldo, { audio, mime, segundos: duracion, fecha: Date.now(), token });
     ver('vFin'); enviar();
   }
 
@@ -202,15 +209,16 @@
   function enviar() {
     err(null); $('fBotones').hidden = true;
     $('fEstado').textContent = "Passant l'àudio a Tutories…";
-    $('fAyuda').textContent = 'Si no passa res, torna a la pestanya de Tutories.';
+    $('fAyuda').textContent = "Si no passa res, canvia a la pestanya de Tutories: l'àudio hi arribarà sol. No tanquis aquesta.";
     try { window.opener.postMessage({ tipo: 'tutorias-audio', t: token, audio, mime, segundos: duracion }, origen); }
     catch (e) { return fallo('La pestanya de Tutories ja no està oberta.'); }
     clearTimeout(espera);
     espera = setTimeout(() => { if (!enviado) fallo("Tutories encara no ha rebut l'àudio."); }, 15000);
   }
   function fallo(motivo) {
+    $('fVolver').hidden = true; guardado = false;
     $('fEstado').textContent = motivo;
-    $('fAyuda').textContent = "Torna a la pestanya de Tutories i prem «Tornar a enviar». Si no funciona, desa l'àudio i puja'l amb «puja un àudio». No tanquis aquesta pestanya fins aleshores: l'àudio només és aquí.";
+    $('fAyuda').textContent = "Canvia a la pestanya de Tutories sense tancar aquesta; si l'àudio no hi arriba sol, torna aquí i prem «Tornar a enviar». Si no funciona, desa l'àudio i puja'l amb «puja un àudio». No tanquis aquesta pestanya fins aleshores: l'àudio només és aquí.";
     $('fBotones').hidden = false;
   }
   $('reenviar').onclick = () => {
@@ -225,7 +233,15 @@
       enviado = true; clearTimeout(espera);
       $('fBotones').hidden = true;
       $('fEstado').innerHTML = '<span class="ok">✓</span> Àudio lliurat';
-      $('fAyuda').textContent = "Torna a la pestanya de Tutories (s'hi transcriu) i no tanquis aquesta: es tancarà sola quan la transcripció estigui desada. Fins aleshores l'àudio es queda aquí per si de cas; després s'esborra.";
+      // 11-dic (Joel): al móvil «torna a l'altra pestanya» no s'entenia. Un botó tanca aquesta i et deixa a Tutories.
+      // La còpia de l'àudio es queda al dispositiu (com a molt 24 h) i s'esborra quan Tutories confirma que la transcripció està desada.
+      // Solo si la copia del dispositivo se ha podido guardar; si no, la pestaña se queda abierta con el audio, como antes.
+      $('fAyuda').textContent = "Torna a la pestanya de Tutories (s'hi transcriu) i no tanquis aquesta: es tancarà sola quan la transcripció estigui desada.";
+      respaldoOk.then(ok => {
+        if (!ok || guardado || !enviado) return;
+        $('fAyuda').textContent = "Prem «Tornar a Tutories»: allà es transcriu i es redacta l'acta. Si cal, l'àudio es queda guardat en aquest dispositiu fins que la transcripció estigui desada.";
+        $('fVolver').hidden = false;
+      });
       clearInterval(vigia);
       vigia = setInterval(() => { if (!guardado && (!window.opener || window.opener.closed)) { clearInterval(vigia); enviado = false;
         fallo("La pestanya de Tutories s'ha tancat abans de desar la transcripció."); } }, 2000);
@@ -233,7 +249,7 @@
       guardado = true; enviado = true; clearTimeout(espera); clearInterval(vigia);
       borrarRespaldo(claveRespaldo);
       audio = null; try { URL.revokeObjectURL($('guardar').href); } catch (e) { } $('guardar').removeAttribute('href'); // el audio no se queda aquí
-      $('fBotones').hidden = true;
+      $('fBotones').hidden = true; $('fVolver').hidden = true;
       $('fEstado').innerHTML = '<span class="ok">✓</span> Transcripció desada';
       $('fAyuda').textContent = "Ja pots tornar a la pestanya de Tutories: allà es redacta l'acta.";
       setTimeout(() => window.close(), 1200);
@@ -242,30 +258,46 @@
       enviado = true; clearTimeout(espera); clearInterval(vigia);
       $('fEstado').textContent = (ev.data.faltan === 1 ? 'Desada, però falta 1 fragment per transcriure' : 'Desada, però falten ' + (ev.data.faltan || 'alguns') + ' fragments per transcriure');
       $('fAyuda').textContent = "Desa l'àudio al dispositiu per si cal repetir la transcripció (puja'l després a Tutories amb «puja un àudio»). La còpia s'esborra sola en 24 hores.";
-      $('fBotones').hidden = false; $('reenviar').hidden = true;
+      $('fBotones').hidden = false; $('reenviar').hidden = true; $('fVolver').hidden = true;
     } else if (tipo === 'tutorias-error') {
       enviado = false; clearTimeout(espera); clearInterval(vigia);
       fallo("Tutories no ha pogut fer servir l'àudio" + (ev.data.motivo ? ' (' + String(ev.data.motivo).slice(0, 160) + ')' : '') + '.');
     }
   });
 
+  $('volver').onclick = async () => {
+    // la còpia es queda al dispositiu fins que Tutories digui que està desada (la propera vegada que s'obri la gravadora)
+    if (!(await respaldoOk)) { $('fVolver').hidden = true; return; }
+    cerrando = true; // solo para que el navegador no pregunte al cerrar; el vigía y lo demás siguen
+    try { window.opener && window.opener.focus(); } catch (e) { }
+    window.close();
+    setTimeout(() => { cerrando = false; $('fAyuda').textContent = "Ja pots canviar a la pestanya de Tutories. No tanquis aquesta fins que la transcripció estigui desada."; }, 400); // no s'ha pogut tancar
+  };
   $('grabar').onclick = grabar;
-  window.addEventListener('beforeunload', e => { if (rec || (audio && !guardado)) { e.preventDefault(); e.returnValue = ''; } });
+  if (recuperar) { // solo descargar: ni botón de grabar ni textos de grabación
+    $('grabar').hidden = true; document.querySelectorAll('#vInicio .aviso').forEach(x => x.hidden = true);
+    document.querySelector('#vInicio .estado').textContent = 'Gravacions guardades en aquest dispositiu';
+    document.querySelector('#vInicio .ayuda').textContent = "Desa l'àudio i puja'l a Tutories amb «puja un àudio».";
+  }
+  window.addEventListener('beforeunload', e => { if (!cerrando && (rec || (audio && !guardado))) { e.preventDefault(); e.returnValue = ''; } });
   // Grabaciones de otras veces que no llegaron a guardarse (se cerró la pestaña a mitad): se ofrecen para guardarlas.
   listarRespaldos().then(lista => {
-    const viejas = lista.filter(r => Date.now() - (r.fecha || 0) > 86400000); viejas.forEach(r => borrarRespaldo(r.clave));
+    const viejas = lista.filter(r => Date.now() - (r.fecha || 0) > 86400000 || (r.token && yaGuardadas.includes(r.token))); viejas.forEach(r => borrarRespaldo(r.clave));
+    lista = lista.filter(r => !viejas.includes(r));
     const quedan = lista.filter(r => Date.now() - (r.fecha || 0) <= 86400000 && r.clave !== claveRespaldo && r.audio);
     if (!origen) return; // solo abierta desde Tutorías (no a cualquiera que abra la página suelta)
+    if (recuperar && !quedan.length) { $('respaldos').hidden = false; $('respaldos').textContent = "No hi ha cap gravació pendent en aquest dispositiu. Si l'àudio es va gravar en un altre dispositiu, obre Tutories des d'allà."; return; }
     if (!quedan.length) return;
     const caja = $('respaldos'); caja.hidden = false;
     caja.innerHTML = quedan.length === 1
-      ? '<b>Hi ha 1 gravació que no es va arribar a desar.</b> Desa-la al dispositiu i puja-la a Tutories amb «puja un àudio».'
-      : '<b>Hi ha ' + quedan.length + ' gravacions que no es van arribar a desar.</b> Desa-les al dispositiu i puja-les a Tutories amb «puja un àudio».';
+      ? '<b>Hi ha 1 gravació que no es va arribar a desar del tot.</b> Desa-la al dispositiu i puja-la a Tutories amb «puja un àudio».'
+      : '<b>Hi ha ' + quedan.length + ' gravacions que no es van arribar a desar del tot.</b> Desa-les al dispositiu i puja-les a Tutories amb «puja un àudio».';
     quedan.forEach(r => {
       const f = document.createElement('div'); f.className = 'fila';
       const ext = /mp4/.test(r.mime || '') ? 'm4a' : /ogg/.test(r.mime || '') ? 'ogg' : 'webm';
       const fecha = new Date(r.fecha).toLocaleString('ca-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-      const a = document.createElement('a'); a.className = 'btn pri'; a.textContent = 'Desar la de ' + fecha + (r.segundos ? ' (' + Math.round(r.segundos / 60) + ' min)' : '');
+      const parc = r.token && yaParciales.includes(r.token);
+      const a = document.createElement('a'); a.className = 'btn pri'; a.textContent = 'Desar la de ' + fecha + (r.segundos ? ' (' + Math.round(r.segundos / 60) + ' min)' : '') + (parc ? ' · transcripció incompleta' : '');
       a.href = URL.createObjectURL(r.audio); a.download = 'entrevista-' + new Date(r.fecha).toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.' + ext;
       const b = document.createElement('button'); b.className = 'btn sec'; b.type = 'button'; b.textContent = 'Esborrar-la';
       b.onclick = () => { borrarRespaldo(r.clave); f.remove(); if (!caja.querySelector('.fila')) caja.hidden = true; };
